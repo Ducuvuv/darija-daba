@@ -1,5 +1,5 @@
 /* Service worker : l'appli fonctionne hors-ligne après la première visite. */
-const CACHE = 'darija-daba-v8';
+const CACHE = 'darija-daba-v9';
 const FILES = [
   './', 'index.html', 'css/style.css', 'manifest.json', 'icon.svg',
   'js/core.js', 'js/platform.js', 'js/config.js', 'js/account.js', 'js/cloud.js', 'js/srs.js', 'js/store.js', 'js/content.js', 'js/speech.js', 'js/ai.js', 'js/avatar.js', 'js/tutor.js', 'js/session.js', 'js/views.js', 'js/app.js',
