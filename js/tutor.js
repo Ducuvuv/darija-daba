@@ -291,6 +291,7 @@ Commence dès que je t'envoie « [Début de séance] » : salue-moi en darija av
     function handle_(msg) {
       if (msg.setupComplete) {
         setupDone = true;
+        reconnects = 0; // chaque reconnexion réussie remet le compteur à zéro : pas de limite de durée côté appli
         say('Connecté');
         if (!stats.kicked) { stats.kicked = true; sendText(`[Début de séance] Mode : ${o.mode}.`); }
         return;
