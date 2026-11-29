@@ -1,0 +1,12 @@
+{
+  "name": "Darija Daba — apprendre la darija algérienne",
+  "short_name": "Darija Daba",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f6f3ec",
+  "theme_color": "#0d7a4a",
+  "lang": "fr",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

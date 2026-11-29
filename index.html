@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Darija Daba</title>
+  <meta name="description" content="Apprendre la darija algérienne : répétition espacée, oral, missions avec la famille.">
+  <meta name="theme-color" content="#0d7a4a">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Naskh+Arabic:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <a href="#/home" class="brand"><span class="brand-mark">د</span> Darija <b>Daba</b></a>
+      <div class="topbar-stats" id="topbar-stats"></div>
+    </header>
+    <main id="view" tabindex="-1"></main>
+    <nav class="tabbar" id="tabbar">
+      <a href="#/home" data-tab="home"><span class="ti">🏠</span><span>Accueil</span></a>
+      <a href="#/units" data-tab="units"><span class="ti">📚</span><span>Parcours</span></a>
+      <a href="#/speak" data-tab="speak"><span class="ti">🗣️</span><span>Parler</span></a>
+      <a href="#/cards" data-tab="cards"><span class="ti">🃏</span><span>Cartes</span></a>
+      <a href="#/me" data-tab="me"><span class="ti">⚙️</span><span>Profil</span></a>
+    </nav>
+  </div>
+  <div id="overlay" class="overlay" hidden></div>
+  <div id="toast" class="toast" hidden></div>
+
+  <!-- Registre de contenu -->
+  <script src="js/core.js"></script>
+  <script src="js/platform.js"></script>
+  <script src="js/config.js"></script>
+  <!-- Contenu (64 unités) -->
+  <script src="js/data/units_01_08.js"></script>
+  <script src="js/data/units_09_16.js"></script>
+  <script src="js/data/units_17_24.js"></script>
+  <script src="js/data/units_25_32.js"></script>
+  <script src="js/data/units_33_40.js"></script>
+  <script src="js/data/units_41_46.js"></script>
+  <script src="js/data/units_47_52.js"></script>
+  <script src="js/data/units_53_58.js"></script>
+  <script src="js/data/units_59_64.js"></script>
+  <script src="js/data/aliases.js"></script>
+  <!-- Application -->
+  <script src="js/srs.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/content.js"></script>
+  <script src="js/speech.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/avatar.js"></script>
+  <script src="js/tutor.js"></script>
+  <script src="js/account.js"></script>
+  <script src="js/cloud.js"></script>
+  <script src="js/session.js"></script>
+  <script src="js/views.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
