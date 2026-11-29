@@ -751,8 +751,10 @@ window.Views = (() => {
     const t = set.tutor;
     if (Platform.artifact) {
       view().innerHTML = `<a class="back-link" href="#/speak">‹ Parler</a><h1 class="page-title">🧑‍🏫 Prof vocal</h1>
-        <section class="card"><p>Le prof vocal a besoin du micro et d'une connexion directe à Gemini, ce que claude.ai bloque dans les artefacts.</p>
-        <p><b>Il fonctionne dans la version PC</b> : double-clique sur <code>Lancer Darija Daba.bat</code> dans le dossier de l'appli, ouvre l'onglet <b>Parler › Prof vocal</b>.</p></section>`;
+        <section class="card"><p>Le prof hologramme utilise Gemini, et claude.ai bloque les connexions vers Google dans les artefacts.</p>
+        <p><b>Ici, tu as la conversation vocale avec Claude</b> : tu parles (dictée de claude.ai, dans Chrome ou Edge), il te répond à voix haute, te corrige et te propose quoi dire.</p>
+        <a class="btn primary" href="#/ai">💬 Ouvrir la conversation vocale</a>
+        <p class="muted sm">Le prof hologramme complet (Gemini, en temps réel) : sur ton site <a href="https://ducuvuv.github.io/darija-daba/#/prof" target="_blank" rel="noopener">ducuvuv.github.io/darija-daba</a>.</p></section>`;
       return;
     }
     const hasKey = !!set.geminiKey;

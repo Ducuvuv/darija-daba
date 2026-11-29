@@ -90,10 +90,38 @@ window.Speech = (() => {
   }
 
   /* ---------- Reconnaissance vocale ---------- */
-  const sttSupported = !!SR && !Platform.artifact;
+  /* Dans l'artefact claude.ai, pas d'accès direct au micro : on passe par la dictée de la
+     plateforme (capacité « dictation », Chrome/Edge sur claude.ai), qui renvoie du texte. */
+  let dict = null;
+  if (Platform.artifact) Platform.cap('dictation').then(d => { dict = d; if (d && window.App) App.refresh(); });
+  const sttOk = () => (Platform.artifact ? !!dict : !!SR);
   const canRecord = !!(navigator.mediaDevices && window.MediaRecorder) && !Platform.artifact;
 
+  /* Une phrase dictée (artefact) : on écoute jusqu'à la première phrase complète.
+     start() est appelé tout de suite, dans le clic, comme l'exige la plateforme. */
+  function listenDictation({ onInterim } = {}) {
+    return new Promise((resolve, reject) => {
+      let text = '', done = false;
+      const offs = [];
+      const finish = () => { if (done) return; done = true; offs.forEach(f => f()); resolve({ alts: text.trim() ? [text.trim()] : [] }); };
+      offs.push(dict.onPartial(e => { if (onInterim) onInterim((text + ' ' + e.text).trim(), false); }));
+      offs.push(dict.onFinal(e => { text += e.text; if (onInterim) onInterim(text.trim(), true); dict.stop().catch(() => {}); }));
+      offs.push(dict.onState(e => { if (e.state === 'idle') finish(); }));
+      dict.start({ language: 'ar' }).catch(err => {
+        if (done) return;
+        done = true;
+        offs.forEach(f => f());
+        if (err && err.code === 'stopped') return resolve({ alts: text.trim() ? [text.trim()] : [] });
+        reject(new Error(err && err.code === 'not_granted' ? 'not-allowed' : (err && err.code) || 'erreur'));
+      });
+    });
+  }
+
   function listen({ lang = 'ar-DZ', onInterim } = {}) {
+    if (Platform.artifact) {
+      if (!dict) return Promise.reject(new Error('unsupported'));
+      return listenDictation({ onInterim });
+    }
     return new Promise((resolve, reject) => {
       if (!SR) return reject(new Error('unsupported'));
       stop();
@@ -119,7 +147,10 @@ window.Speech = (() => {
       listen.active = r;
     });
   }
-  function stopListening() { if (listen.active) try { listen.active.stop(); } catch (e) { /* déjà arrêté */ } }
+  function stopListening() {
+    if (dict && dict.active()) dict.stop().catch(() => {});
+    if (listen.active) try { listen.active.stop(); } catch (e) { /* déjà arrêté */ }
+  }
 
   /* Composant micro réutilisable.
      expected : liste de réponses (arabe et/ou arabizi). cb(score, heardText). */
@@ -129,10 +160,11 @@ window.Speech = (() => {
       <div class="mic-status">${U.esc(label)}</div>
       <div class="mic-heard" dir="auto"></div>
     </div>`);
-    if (!sttSupported) {
+    if (!sttOk()) {
       box.innerHTML = Platform.artifact
         ? `<div class="mic-status muted">🗣️ Dis-le à voix haute, puis compare avec la réponse.</div>`
         : `<div class="mic-status muted">La reconnaissance vocale n'est pas dispo sur ce navigateur (utilise Chrome ou Edge). Dis-le quand même à voix haute 😉</div>`;
+      if (Platform.artifact) box.innerHTML = `<div class="mic-status muted">🗣️ Dis-le à voix haute, puis compare avec la réponse. (Pour que le micro vérifie ta prononciation ici, ouvre claude.ai dans Chrome ou Edge.)</div>`;
       return box;
     }
     const btn = box.querySelector('.mic-btn');
@@ -188,5 +220,5 @@ window.Speech = (() => {
   }
   function cancelRecording() { if (liveRec) liveRec.cancel(); }
 
-  return { speak, play, playBlob, stop, arabicVoices, pickVoice, loadVoices, sttSupported, listen, stopListening, micWidget, startRecording, cancelRecording, canRecord, get voices() { return voices; } };
+  return { speak, play, playBlob, stop, arabicVoices, pickVoice, loadVoices, listen, stopListening, micWidget, startRecording, cancelRecording, canRecord, get sttSupported() { return sttOk(); }, get voices() { return voices; } };
 })();
