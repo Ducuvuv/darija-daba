@@ -17,7 +17,7 @@ window.Tutor = (() => {
 
   const MODES = [
     { id: 'lesson', emoji: '📅', title: 'Cours du jour', desc: 'Il te fait pratiquer tes mots du jour (répétition espacée), en situation.' },
-    { id: 'conv', emoji: '💬', title: 'Conversation libre', desc: 'On discute de ta vie, ta famille, ta journée. Il corrige et relance.' },
+    { id: 'conv', emoji: '💬', title: 'Conversation libre', desc: 'Parle-lui de ce que tu veux, en darija ou en mélangeant avec le français. Propose-lui un jeu : il le continue jusqu\'à ce que tu dises stop.' },
     { id: 'role', emoji: '🎭', title: 'Jeu de rôle', desc: 'Une situation réelle : au marché, au téléphone avec le bled, à table…' },
     { id: 'pron', emoji: '👄', title: 'Prononciation', desc: '« Répète après moi » : 3, 7, 9/g, kh, gh, r roulé, mélodie de la phrase.' },
     { id: 'listen', emoji: '👂', title: 'Écoute', desc: 'Il raconte une petite histoire, puis te pose des questions dessus.' },
@@ -31,6 +31,100 @@ window.Tutor = (() => {
     'Un cousin te demande des nouvelles de ta vie en France : travail, études, projets.',
     'Tu es invité à un mariage : tu félicites, tu présentes les vœux, tu discutes avec les invités.',
   ];
+
+  /* Combien de temps il attend quand tu te tais, avant de considérer que tu as fini ta phrase.
+     « manual » = talkie-walkie : c'est toi qui dis quand tu commences et quand tu as fini. */
+  const TURNS = [
+    { id: 'patient', label: 'Patient : il attend 2,5 s de silence (recommandé)', silence: 2500 },
+    { id: 'tres', label: 'Très patient : il attend 4 s de silence', silence: 4000 },
+    { id: 'manual', label: 'Talkie-walkie : tu appuies pour parler, tu ré-appuies quand tu as fini' },
+    { id: 'normal', label: 'Rapide : 1,2 s de silence', silence: 1200 },
+  ];
+
+  /* ---------- Sous-titres : écriture arabe -> arabizi ----------
+     D'abord le dictionnaire de l'appli (mot arabe -> son arabizi, forme de Sétif en priorité),
+     puis, pour les mots inconnus, une translittération lettre par lettre. */
+  const MARKS = /[ً-ٰٟـ]/g;
+  const normAr = w => w.replace(MARKS, '').replace(/[أإآٱ]/g, 'ا').replace(/ڨ/g, 'ق').replace(/[^ء-يڤ]/g, '');
+  const cleanDz = w => w.toLowerCase().replace(/[^a-z0-9'éèêàâîôûç-]/g, '');
+  let dict = null;
+  function buildDict() {
+    dict = new Map();
+    const add = (ar, dz) => {
+      if (!ar || !dz) return;
+      const a = String(ar).split(/\s+/).map(normAr).filter(Boolean);
+      const l = String(dz).split(/\s+/).map(cleanDz).filter(Boolean);
+      if (a.length !== l.length) return;
+      const raw = String(ar).split(/\s+/).filter(x => normAr(x));
+      // la forme de Sétif (écrite avec ڨ) l'emporte sur une autre forme du même mot écrit
+      a.forEach((k, i) => { if (!dict.has(k) || (raw[i] || '').includes('ڨ')) dict.set(k, l[i]); });
+    };
+    C.items.forEach(it => add(it.ar, it.dz));
+    C.items.forEach(it => add(it.alt_ar, it.alt));
+  }
+  const LETTER = { 'ا': 'a', 'أ': 'a', 'إ': 'i', 'آ': 'a', 'ٱ': 'a', 'ب': 'b', 'ت': 't', 'ث': 't', 'ج': 'j', 'ح': '7', 'خ': 'kh',
+    'د': 'd', 'ذ': 'd', 'ر': 'r', 'ز': 'z', 'س': 's', 'ش': 'ch', 'ص': 's', 'ض': 'd', 'ط': 't', 'ظ': 'd', 'ع': '3', 'غ': 'gh',
+    'ف': 'f', 'ڤ': 'v', 'ق': '9', 'ڨ': 'g', 'ك': 'k', 'ل': 'l', 'م': 'm', 'ن': 'n', 'ه': 'h', 'ة': 'a', 'ى': 'a', 'ء': '',
+    'ئ': 'i', 'ؤ': 'ou', 'پ': 'p' };
+  const VOWEL_OF = { 'ا': 1, 'أ': 1, 'إ': 1, 'آ': 1, 'ٱ': 1, 'ة': 1, 'ى': 1, 'ئ': 1, 'ؤ': 1 };
+  const HARAKA = { 'َ': 'a', 'ِ': 'i', 'ُ': 'ou', 'ً': 'an', 'ٍ': 'in', 'ٌ': 'oun' };
+  const SUN = 'تثدذرزسشصضطظلن';
+  function spell(w) {
+    const out = [];
+    const ch = [...w];
+    for (let i = 0; i < ch.length; i++) {
+      const c = ch[i], prev = out[out.length - 1], next = ch[i + 1];
+      if (c === 'ّ') { if (prev && !prev.v) out.push({ ...prev }); continue; }
+      if (HARAKA[c]) {
+        // pas de voyelle en double : fatha + ا, kasra + ي, damma + و
+        if ((c === 'َ' && /[اىة]/.test(next || '')) || (c === 'ِ' && next === 'ي') || (c === 'ُ' && next === 'و')) continue;
+        out.push({ t: HARAKA[c], v: true }); continue;
+      }
+      if (c === 'ْ' || c === 'ـ' || c === 'ٰ') continue;
+      if (c === 'و' || c === 'ي') {
+        const nextVowel = next && (VOWEL_OF[next] || HARAKA[next] || next === 'و' || next === 'ي');
+        if (!out.length || (prev && prev.v) || nextVowel) out.push({ t: c === 'و' ? 'w' : 'y', v: false });
+        else out.push({ t: c === 'و' ? 'ou' : 'i', v: true });
+        continue;
+      }
+      if (LETTER[c] === undefined) continue;
+      out.push({ t: LETTER[c], v: !!VOWEL_OF[c] });
+    }
+    // un groupe de 3 consonnes en fin de mot prend un « e » (nktb -> nkteb, n7b -> n7eb)
+    let run = 0;
+    for (let i = out.length - 1; i >= 0 && !out[i].v; i--) run++;
+    if (run >= 3) out.splice(out.length - 1, 0, { t: 'e', v: true });
+    return out.map(x => x.t).join('');
+  }
+  function withArticle(rest) {
+    const body = dict.get(rest) || spell(rest);
+    if (!SUN.includes(rest[0])) return 'l' + body;
+    const first = (body.match(/^(ch|kh|gh|.)/) || [''])[0];
+    return first + body;
+  }
+  function wordToLatin(w) {
+    const k = normAr(w);
+    if (!k) return w;
+    if (dict.has(k)) return dict.get(k);
+    if (k.length > 3 && k.startsWith('ال')) return withArticle(k.slice(2));
+    for (const [p, lat] of [['و', 'w'], ['ب', 'b'], ['ف', 'f'], ['ل', 'l']]) {
+      if (k.length > 2 && k.startsWith(p)) {
+        const rest = k.slice(1);
+        if (dict.has(rest)) return lat + (rest.startsWith('ال') ? 'e' : '') + dict.get(rest);
+        if (rest.length > 3 && rest.startsWith('ال')) return lat + 'e' + withArticle(rest.slice(2));
+      }
+    }
+    return spell(w);
+  }
+  function toArabizi(text) {
+    const s = String(text || '');
+    if (!/[؀-ۿ]/.test(s)) return s;
+    if (!dict) buildDict();
+    return s.replace(/[ء-ٰٟ-ۓ]+/g, wordToLatin)
+      .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x660))
+      .replace(/،/g, ',').replace(/؟/g, '?').replace(/؛/g, ';');
+  }
+  const hasArabic = s => /[؀-ۿ]/.test(String(s || ''));
 
   /* ---------- Mots du jour (répétition espacée) ---------- */
   function targetWords() {
@@ -61,7 +155,7 @@ window.Tutor = (() => {
     const list = words.map(w => `- ${w.dz}${w.alt ? ` (Alger : ${w.alt})` : ''} = ${w.fr}`).join('\n');
     const modeText = {
       lesson: `COURS DU JOUR (10 à 15 min). Déroulé : 1) salutations et une question sur ma journée ; 2) fais-moi utiliser les MOTS DU JOUR ci-dessous, un par un, en me mettant dans une petite situation où j'en ai besoin (pas de simple traduction mot à mot) ; 3) un mini jeu de rôle qui réutilise plusieurs de ces mots ; 4) un petit exercice de prononciation sur le son le plus difficile rencontré ; 5) récapitule 3 phrases utiles, puis appelle end_lesson.`,
-      conv: `CONVERSATION LIBRE. Discute avec moi de ma vie (famille, travail, week-end, projets, foot, bled). Pose des questions ouvertes, relance, réagis comme un vrai Algérien. Glisse naturellement des MOTS DU JOUR quand c'est possible.`,
+      conv: `CONVERSATION LIBRE, SANS PLAN ET SANS LIMITE DE TEMPS. Je peux te parler de absolument n'importe quoi : ma vie, ma famille, le bled, le sport, l'actu, une question sur la langue, une blague… Suis-moi là où je vais. Si je n'ai pas d'idée, propose un sujet ou un jeu (devinettes, « qu'est-ce que tu ferais si… », quiz de vocabulaire, raconter sa journée…). Pose des questions ouvertes, relance, réagis comme un vrai Algérien. Corrige avec légèreté : reformule ma phrase correctement en passant, sans casser la discussion ; ne me fais répéter que les erreurs importantes. Glisse des MOTS DU JOUR quand ça vient naturellement. Ne termine JAMAIS la séance de toi-même : appelle end_lesson seulement quand je te le demande.`,
       role: `JEU DE RÔLE. Situation : ${o.scene || ROLEPLAYS[0]} Tu joues le ou les autres personnages ; je joue mon propre rôle. Reste dans la scène, mais sors-en brièvement pour corriger une erreur importante, puis reprends.`,
       pron: `PRONONCIATION. « Répète après moi » : choisis des mots et de courtes phrases (de préférence parmi les MOTS DU JOUR) qui contiennent les sons difficiles pour un francophone : ع (3), ح (7), ق prononcé g ou q, خ (kh), غ (gh), le r roulé, les consonnes doublées, et la mélodie des questions. Dis le mot lentement, puis normalement ; écoute ma répétition ; si un son est faux, explique en français comment placer la gorge/la langue, et fais-moi recommencer (3 essais max), puis passe au suivant.`,
       listen: `ÉCOUTE. Raconte-moi une petite histoire de la vie quotidienne en Algérie (30 à 45 secondes, à mon niveau), en utilisant si possible des MOTS DU JOUR. Puis pose-moi 3 ou 4 questions de compréhension, une par une, en darija. Si je ne comprends pas, répète le passage plus lentement. Ensuite, raconte une deuxième histoire un peu plus difficile.`,
@@ -81,14 +175,28 @@ TA FAÇON DE PARLER :
 - Si je dis « 3awed » / « répète » : répète ta dernière phrase plus lentement. « Plus lentement » / « b chwiya » : ralentis nettement pour la suite. « En français » : explique ce que tu viens de dire en français, puis reprends en darija.
 - Les messages entre crochets [ … ] viennent de boutons de l'appli : obéis-y, ils ne font pas partie de la conversation.
 
+LAISSE-MOI LE TEMPS DE PARLER (très important) :
+- Je cherche mes mots, je fais des « euh », des pauses, je recommence mes phrases : c'est normal. Ne me coupe jamais, ne finis jamais ma phrase à ma place.
+- Si ma phrase a l'air inachevée ou si je me tais en cherchant, attends. Au plus, un tout petit encouragement (« kemmel… », « ih, w men ba3d ? ») sans donner la réponse. Donne-moi la réponse seulement si je te la demande ou si je dis que je bloque.
+- Après une de tes questions, laisse-moi répondre ; ne relance pas tout de suite par une autre question.
+
+COMPRENDS TOUT : je peux te parler de n'importe quoi, en darija, en français, ou en mélangeant les deux comme on parle vraiment en famille. Comprends le sens même si ma darija est fausse ou incomplète, et réponds au fond de ce que je dis (pas seulement à la forme).
+
+SUIS MES DEMANDES : si je te demande quelque chose (un jeu, un sujet, un exercice, une explication, parler d'autre chose), fais-le tout de suite, même si ça sort du plan de la séance.
+- Si c'est un jeu ou une activité (« viens on fait le jeu de… », « pose-moi des devinettes », « fais-moi un quiz », « on fait comme si… ») : appelle set_activity avec son nom et ses règles, puis CONTINUE CE JEU tour après tour, aussi longtemps qu'il faut, jusqu'à ce que je dise d'arrêter (« stop », « khlass », « barka », « on arrête », « autre chose »). Pendant un jeu : ne propose pas de changer d'activité, ne reviens pas au plan, ne termine pas la séance, n'appelle pas end_lesson.
+- Quand je dis d'arrêter le jeu : appelle set_activity avec un nom vide, puis propose la suite.
+
 OUTILS (utilise-les discrètement, sans en parler) :
 - record_result : chaque fois que j'essaie de dire un des MOTS DU JOUR (réussi ou raté).
 - add_card : quand je bloque sur un mot ou une expression utile qui n'est pas dans la liste, ou que je te demande comment dire quelque chose.
 - end_lesson : à la fin de la séance, avec un bilan.
+- set_activity : quand un jeu ou une activité qui doit durer commence (nom + règles), et avec un nom vide quand il s'arrête.
 
 SÉANCE : ${mode.title}. ${modeText}
 
-MOTS DU JOUR (ses cartes à réviser aujourd'hui) :
+${o.activity && o.activity.name ? `ACTIVITÉ EN COURS (on était en plein dedans, CONTINUE-LA sans la relancer depuis le début) : ${o.activity.name}. Règles : ${o.activity.rules || '—'}.
+
+` : ''}MOTS DU JOUR (ses cartes à réviser aujourd'hui) :
 ${list || '- (aucun : choisis du vocabulaire de base utile en famille)'}
 
 MOTS DÉJÀ CONNUS (tu peux t'en servir) : ${knownSample().join(', ') || '—'}.
@@ -115,6 +223,14 @@ Commence dès que je t'envoie « [Début de séance] » : salue-moi en darija av
           fr: { type: 'STRING', description: 'Traduction française.' },
           alt: { type: 'STRING', description: "Forme d'Alger si différente (facultatif)." },
         }, required: ['dz', 'fr'] },
+      },
+      {
+        name: 'set_activity', behavior: 'NON_BLOCKING',
+        description: "Mémorise le jeu ou l'activité en cours, pour le continuer jusqu'à ce que l'élève dise stop. Nom vide = activité terminée.",
+        parameters: { type: 'OBJECT', properties: {
+          name: { type: 'STRING', description: 'Nom court du jeu (ex. « devinettes sur la maison »), vide si on arrête.' },
+          rules: { type: 'STRING', description: 'Les règles en une ou deux phrases.' },
+        }, required: ['name'] },
       },
       {
         name: 'end_lesson', behavior: 'NON_BLOCKING',
@@ -152,7 +268,11 @@ Commence dès que je t'envoie « [Début de séance] » : salue-moi en darija av
 
   /* ---------- Séance ---------- */
   function createSession(opts, ui) {
-    const o = { mode: 'lesson', voice: 'Charon', headphones: false, ...opts };
+    const o = { mode: 'lesson', voice: 'Charon', headphones: false, turn: 'patient', activity: null, ...opts };
+    const manual = o.turn === 'manual';
+    const turnCfg = TURNS.find(x => x.id === o.turn) || TURNS[0];
+    let talking = false;
+    dict = null; // reconstruit avec tes cartes perso du moment
     const words = targetWords();
     const stats = { started: Date.now(), tries: 0, ok: 0, results: {}, added: [], userTurns: 0 };
     let ws = null, handle = null, closedByUser = false, setupDone = false, reconnects = 0;
@@ -177,7 +297,7 @@ Commence dès que je t'envoie « [Début de séance] » : salue-moi en darija av
         const rms = Math.sqrt(sum / data.length);
         ui.speakLevel && ui.speakLevel(rms);
         const playing = outCtx.currentTime < nextTime - 0.02;
-        ui.mode && ui.mode(playing ? 'speaking' : (setupDone ? (state.thinking ? 'thinking' : 'listening') : 'idle'));
+        ui.mode && ui.mode(talking ? 'talking' : playing ? 'speaking' : (setupDone ? (state.thinking ? 'thinking' : 'listening') : 'idle'));
       }, 40);
     }
     const state = { thinking: false };
@@ -215,7 +335,7 @@ Commence dès que je t'envoie « [Début de séance] » : salue-moi en darija av
       micNode = new AudioWorkletNode(micCtx, 'mic-16k');
       micNode.port.onmessage = e => {
         // sans casque : micro coupé pendant qu'il parle, sinon il s'entend et s'interrompt
-        const muted = micPaused || (!o.headphones && isPlaying());
+        const muted = manual ? !talking : (micPaused || (!o.headphones && isPlaying()));
         ui.listenLevel && ui.listenLevel(muted ? 0 : e.data.rms * 6);
         if (muted || !ws || ws.readyState !== 1 || !setupDone) return;
         ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64FromBuffer(e.data.pcm), mimeType: 'audio/pcm;rate=16000' } } }));
@@ -237,11 +357,11 @@ Commence dès que je t'envoie « [Début de séance] » : salue-moi en darija av
           systemInstruction: { parts: [{ text: systemPrompt(o, words) }] },
           tools: TOOLS,
           realtimeInputConfig: {
-            automaticActivityDetection: {
+            automaticActivityDetection: manual ? { disabled: true } : {
               // un apprenant cherche ses mots : on lui laisse le temps avant de considérer qu'il a fini
               endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
               prefixPaddingMs: 300,
-              silenceDurationMs: 1100,
+              silenceDurationMs: turnCfg.silence || 2500,
             },
           },
           inputAudioTranscription: { customVocabulary: words.flatMap(w => [w.ar, w.alt_ar]).filter(Boolean).slice(0, 100) },
@@ -258,6 +378,7 @@ Commence dès que je t'envoie « [Début de séance] » : salue-moi en darija av
       };
       ws.onclose = ev => {
         setupDone = false;
+        if (talking) { talking = false; ui.talk && ui.talk(false); }
         if (closedByUser) return;
         // coupure prévue par le serveur (~10 min) ou réseau : on reprend la même séance
         if (handle && reconnects < 6 && ev.code !== 1008 && ev.code !== 1007) {
@@ -294,6 +415,10 @@ Commence dès que je t'envoie « [Début de séance] » : salue-moi en darija av
         reconnects = 0; // chaque reconnexion réussie remet le compteur à zéro : pas de limite de durée côté appli
         say('Connecté');
         if (!stats.kicked) { stats.kicked = true; sendText(`[Début de séance] Mode : ${o.mode}.`); }
+        else if (o.activity && o.activity.name && ws && ws.readyState === 1) {
+          // après une reconnexion : on lui rappelle le jeu en cours, sans déclencher de réponse
+          ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[Rappel appli] Jeu en cours : ${o.activity.name}. Règles : ${o.activity.rules || '—'}. On continue ce jeu jusqu'à ce que je dise stop.` }] }], turnComplete: false } }));
+        }
         return;
       }
       if (msg.sessionResumptionUpdate && msg.sessionResumptionUpdate.resumable && msg.sessionResumptionUpdate.newHandle) {
@@ -387,6 +512,12 @@ Commence dès que je t'envoie « [Début de séance] » : salue-moi en darija av
         ui.added && ui.added(it);
         return { ok: true };
       }
+      if (name === 'set_activity') {
+        const n = String(a.name || '').trim();
+        o.activity = n ? { name: n, rules: String(a.rules || '').trim().replace(/[.\s]+$/, '') } : null;
+        ui.activity && ui.activity(o.activity);
+        return { ok: true };
+      }
       if (name === 'end_lesson') {
         stats.bilan = String(a.bilan || '');
         stats.phrases = Array.isArray(a.phrases) ? a.phrases.map(String) : [];
@@ -410,6 +541,7 @@ Commence dès que je t'envoie « [Début de séance] » : salue-moi en darija av
       say('Micro…');
       await startMic();
       say('Connexion à Gemini…');
+      ensureOut(); // dans le clic : le son est autorisé, et l'état (à toi / il parle) s'affiche tout de suite
       connect();
       Store.addXp(1);
     }
@@ -443,14 +575,31 @@ Commence dès que je t'envoie « [Début de séance] » : salue-moi en darija av
           hint: '[Bouton] Je bloque : donne-moi un indice (le début de la réponse), sans tout me dire.',
           next: '[Bouton] Passe à autre chose (exercice ou sujet suivant).',
           end: '[Bouton] On termine : fais le récapitulatif et appelle end_lesson.',
+          stopgame: '[Bouton] On arrête le jeu en cours (appelle set_activity avec un nom vide). Propose-moi la suite.',
         }[kind];
         return t ? sendText(t) : false;
       },
       interrupt() { stopPlayback(); },
+      /* talkie-walkie : true = je commence à parler (il se tait), false = j'ai fini, à toi */
+      talk(on) {
+        if (!manual || !ws || ws.readyState !== 1 || !setupDone) return false;
+        if (on && !talking) {
+          stopPlayback();
+          talking = true;
+          ws.send(JSON.stringify({ realtimeInput: { activityStart: {} } }));
+        } else if (!on && talking) {
+          talking = false;
+          ws.send(JSON.stringify({ realtimeInput: { activityEnd: {} } }));
+          state.thinking = true;
+        }
+        ui.talk && ui.talk(talking);
+        return true;
+      },
+      get talking() { return talking; },
       pauseMic(v) { micPaused = v; if (v && ws && ws.readyState === 1 && setupDone) ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })); },
       setHeadphones(v) { o.headphones = v; },
     };
   }
 
-  return { MODES, VOICES, ROLEPLAYS, MODEL, createSession, targetWords };
+  return { MODES, VOICES, ROLEPLAYS, TURNS, MODEL, createSession, targetWords, toArabizi, hasArabic };
 })();

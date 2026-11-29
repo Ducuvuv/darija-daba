@@ -437,6 +437,18 @@ th { background: var(--surface-2); font-weight: 700; }
 .cap-text { font-size: 1.05rem; line-height: 1.7; }
 .prof-captions.blur .cap.tutor:not(.revealed) .cap-text { filter: blur(6px); cursor: pointer; }
 .prof-captions.hide .cap.tutor { display: none; }
+.cap-text { display: block; }
+.cap-ar { font-size: .92rem; color: var(--muted); line-height: 1.8; }
+.prof-sub { position: absolute; left: 12px; right: 12px; bottom: 46px; text-align: center; pointer-events: auto; cursor: pointer;
+  padding: 8px 12px; border-radius: 14px; background: rgba(3, 8, 7, .72); backdrop-filter: blur(4px); }
+.prof-sub .cap-lat { display: block; color: #fff; font-size: clamp(1.05rem, 3.6vw, 1.35rem); font-weight: 700; line-height: 1.4; }
+.prof-sub .cap-ar { display: block; color: #9ff5d8; font-size: clamp(.95rem, 3vw, 1.1rem); line-height: 1.7; margin-top: 2px; }
+.prof-sub.blur:not(.revealed) > span { filter: blur(7px); }
+.prof-sub.hide { display: none; }
+.talk-btn { width: 100%; margin: 10px 0 4px; }
+.talk-btn.on { background: var(--good); border-color: var(--good); }
+.prof-activity { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; margin: 8px 0;
+  border-radius: 12px; background: var(--brand-soft); font-weight: 700; }
 .word-chip.ok { background: var(--good-soft); border-color: var(--good); }
 .word-chip.ko { background: var(--bad-soft); border-color: var(--bad); }
 .steps-big li { margin: 6px 0; }

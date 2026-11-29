@@ -747,7 +747,7 @@ window.Views = (() => {
   /* ---------- Prof vocal (Gemini Live + hologramme) ---------- */
   function prof() {
     const set = Store.s.settings;
-    set.tutor = Object.assign({ mode: 'lesson', voice: 'Charon', headphones: false, captions: 'show', scene: 0 }, set.tutor || {});
+    set.tutor = Object.assign({ mode: 'lesson', voice: 'Charon', headphones: false, captions: 'show', script: 'both', turn: 'patient', scene: 0 }, set.tutor || {});
     const t = set.tutor;
     if (Platform.artifact) {
       view().innerHTML = `<a class="back-link" href="#/speak">‹ Parler</a><h1 class="page-title">🧑‍🏫 Prof vocal</h1>
@@ -774,6 +774,7 @@ window.Views = (() => {
       </section>`}
       <section class="prof-stage">
         <div class="holo" id="holo"></div>
+        <div class="prof-sub ${t.captions}" id="prof-sub" hidden></div>
         <div class="prof-status" id="prof-status">Prêt</div>
         <div class="meter" aria-hidden="true"><i id="mic-meter"></i></div>
       </section>
@@ -788,12 +789,20 @@ window.Views = (() => {
             <option value="show" ${t.captions === 'show' ? 'selected' : ''}>Affichés</option>
             <option value="blur" ${t.captions === 'blur' ? 'selected' : ''}>Floutés (touche pour voir) — meilleur pour l'oreille</option>
             <option value="hide" ${t.captions === 'hide' ? 'selected' : ''}>Masqués</option></select></label>
+          <label class="field grow">Écriture <select id="script">
+            <option value="both" ${t.script === 'both' ? 'selected' : ''}>Arabizi + arabe</option>
+            <option value="latin" ${t.script === 'latin' ? 'selected' : ''}>Arabizi seulement</option>
+            <option value="arabic" ${t.script === 'arabic' ? 'selected' : ''}>Arabe seulement</option></select></label>
         </div>
+        <label class="field">Quand c'est à toi de parler <select id="turn">${Tutor.TURNS.map(x => `<option value="${x.id}" ${t.turn === x.id ? 'selected' : ''}>${x.label}</option>`).join('')}</select></label>
+        <p class="muted sm">Tu cherches tes mots ? Prends « Très patient », ou le talkie-walkie : il ne parle jamais tant que tu n'as pas ré-appuyé (touche Espace sur PC).</p>
         <label class="toggle"><input type="checkbox" id="headphones" ${t.headphones ? 'checked' : ''}> 🎧 J'ai un casque ou des écouteurs (tu pourras lui couper la parole)</label>
         <p class="muted sm">Sans casque, ton micro se coupe pendant qu'il parle (sinon il s'entend lui-même). Touche ✋ pour lui couper la parole.</p>
         <button class="btn primary huge" data-a="start" ${hasKey ? '' : 'disabled'}>▶︎ Commencer la séance</button>
       </section>
       <section class="prof-live" id="prof-live" hidden>
+        <button class="btn primary huge talk-btn" data-a="talk" ${t.turn === 'manual' ? '' : 'hidden'}>🎙️ Appuie pour parler</button>
+        <div class="prof-activity" id="prof-activity" hidden><span id="activity-name"></span><button class="btn ghost sm" data-ask="stopgame">🛑 Arrêter le jeu</button></div>
         <div class="prof-buttons">
           <button class="btn ghost" data-ask="repeat">🔁 Répète</button>
           <button class="btn ghost" data-ask="slower">🐢 Plus lentement</button>
@@ -815,12 +824,21 @@ window.Views = (() => {
 
     let avatar = null, session = null;
     Avatar.create($('#holo')).then(a => { avatar = a; });
-    const status = $('#prof-status'), meter = $('#mic-meter'), box = $('#captions-box');
+    const status = $('#prof-status'), meter = $('#mic-meter'), box = $('#captions-box'), sub = $('#prof-sub');
     const persist = () => Store.save();
     const leave = () => {
       if (session) { session.stop(false); session = null; }
       if (avatar) { avatar.destroy(); avatar = null; }
+      document.removeEventListener('keydown', onKey);
     };
+    // talkie-walkie au clavier : Espace = je parle / j'ai fini
+    const onKey = e => {
+      if (e.code !== 'Space' || !session || t.turn !== 'manual' || e.repeat) return;
+      if (/INPUT|SELECT|TEXTAREA|BUTTON/.test((e.target && e.target.tagName) || '') || document.querySelector('.modal-back')) return;
+      e.preventDefault();
+      session.talk(!session.talking);
+    };
+    document.addEventListener('keydown', onKey);
     window.addEventListener('hashchange', leave, { once: true });
 
     const saveKey = $('[data-a=savekey]');
@@ -834,28 +852,52 @@ window.Views = (() => {
     $$('[data-mode]').forEach(b => { b.onclick = () => { t.mode = b.dataset.mode; persist(); $$('[data-mode]').forEach(x => x.classList.toggle('on', x === b)); $('#scene-field').hidden = t.mode !== 'role'; }; });
     $('#scene').onchange = e => { t.scene = +e.target.value; persist(); };
     $('#voice').onchange = e => { t.voice = e.target.value; persist(); };
-    $('#captions').onchange = e => { t.captions = e.target.value; persist(); box.className = 'prof-captions ' + t.captions; };
+    $('#captions').onchange = e => { t.captions = e.target.value; persist(); box.className = 'prof-captions ' + t.captions; sub.className = 'prof-sub ' + t.captions; };
+    $('#script').onchange = e => { t.script = e.target.value; persist(); };
+    $('#turn').onchange = e => { t.turn = e.target.value; persist(); $('[data-a=talk]').hidden = t.turn !== 'manual'; };
     $('#headphones').onchange = e => { t.headphones = e.target.checked; persist(); if (session) session.setHeadphones(t.headphones); };
 
-    // sous-titres : une bulle par tour de parole
+    // sous-titres : une bulle par tour de parole, en arabizi (+ arabe), et le dernier en grand sur l'hologramme
     let cur = { tutor: null, user: null };
+    const fill = (el, text) => {
+      const ar = Tutor.hasArabic(text);
+      const lat = ar ? Tutor.toArabizi(text) : text;
+      el.querySelector('.cap-lat').textContent = t.script === 'arabic' && ar ? '' : lat;
+      const arEl = el.querySelector('.cap-ar');
+      arEl.textContent = ar && t.script !== 'latin' ? text : '';
+      arEl.hidden = !arEl.textContent;
+      el.querySelector('.cap-lat').hidden = !el.querySelector('.cap-lat').textContent;
+    };
+    const tail = s => {
+      // les 2 dernières phrases, pour que le sous-titre reste lisible
+      const parts = String(s).split(/(?<=[.!?؟…])\s+/);
+      return parts.slice(-2).join(' ');
+    };
     const line = (who, text, final) => {
       if (!cur[who]) {
-        cur[who] = U.el(`<div class="cap ${who}"><span class="cap-who">${who === 'tutor' ? (Tutor.VOICES.find(v => v.id === t.voice) || {}).name || 'Prof' : 'Toi'}</span><span class="cap-text" dir="auto"></span></div>`);
+        cur[who] = U.el(`<div class="cap ${who}"><span class="cap-who">${who === 'tutor' ? (Tutor.VOICES.find(v => v.id === t.voice) || {}).name || 'Prof' : 'Toi'}</span><span class="cap-text cap-lat"></span><span class="cap-text cap-ar" dir="rtl" lang="ar"></span></div>`);
         box.appendChild(cur[who]);
       }
-      cur[who].querySelector('.cap-text').textContent = text;
+      fill(cur[who], text);
       box.scrollTop = box.scrollHeight;
+      if (who === 'tutor') {
+        if (!sub.firstChild) sub.innerHTML = '<span class="cap-lat"></span><span class="cap-ar" dir="rtl" lang="ar"></span>';
+        sub.classList.remove('revealed');
+        fill(sub, tail(text));
+        sub.hidden = false;
+      }
       if (final) cur[who] = null;
     };
     box.onclick = e => { const c = e.target.closest('.cap'); if (c) c.classList.toggle('revealed'); };
+    sub.onclick = () => sub.classList.toggle('revealed');
 
     const ui = {
       status: s => { status.textContent = s; },
       mode: m => {
+        const label = { speaking: 'Il parle…', listening: t.turn === 'manual' ? 'À toi : appuie sur 🎙️ pour parler' : 'À toi, prends ton temps 🎙️', talking: 'Je t\'écoute… ré-appuie quand tu as fini', thinking: 'Il réfléchit…', idle: 'Prêt' }[m];
+        if (m === 'talking') m = 'listening';
         avatar && avatar.setMode(m);
-        const label = { speaking: 'Il parle…', listening: 'À toi, il t\'écoute 🎙️', thinking: 'Il réfléchit…', idle: 'Prêt' }[m];
-        if (label && status.dataset.m !== m) { status.textContent = label; status.dataset.m = m; }
+        if (label && status.dataset.m !== label) { status.textContent = label; status.dataset.m = label; }
       },
       speakLevel: v => avatar && avatar.setSpeakLevel(v),
       listenLevel: v => { meter.style.width = Math.min(100, v * 100) + '%'; avatar && avatar.setListenLevel(Math.min(1, v)); },
@@ -866,6 +908,15 @@ window.Views = (() => {
         if (chip) { chip.classList.remove('ok', 'ko'); chip.classList.add(ok ? 'ok' : 'ko'); }
       },
       added: it => U.toast(`🃏 Ajouté à tes cartes : ${it.dz}`),
+      talk: on => {
+        const b = $('[data-a=talk]');
+        b.classList.toggle('on', on);
+        b.textContent = on ? '✅ J\'ai fini, à toi' : '🎙️ Appuie pour parler';
+      },
+      activity: a => {
+        $('#prof-activity').hidden = !a;
+        $('#activity-name').textContent = a ? `🎲 Jeu en cours : ${a.name}` : '';
+      },
       ended: stats => showSummary(stats),
       stopped: stats => showSummary(stats),
       error: msg => { U.toast(msg, 5000); status.textContent = msg; endUi(); },
@@ -874,6 +925,9 @@ window.Views = (() => {
     function endUi() {
       $('#prof-live').hidden = true;
       $('#prof-setup').hidden = false;
+      $('#prof-activity').hidden = true;
+      sub.hidden = true;
+      ui.talk(false);
       avatar && avatar.setMode('idle');
       meter.style.width = '0%';
       session = null;
@@ -906,7 +960,9 @@ window.Views = (() => {
       cur = { tutor: null, user: null };
       $('#prof-summary').innerHTML = '';
       $$('.word-chip').forEach(c => c.classList.remove('ok', 'ko'));
-      session = Tutor.createSession({ key: set.geminiKey, mode: t.mode, voice: t.voice, headphones: t.headphones, scene: Tutor.ROLEPLAYS[+t.scene || 0] }, ui);
+      sub.innerHTML = '';
+      sub.hidden = true;
+      session = Tutor.createSession({ key: set.geminiKey, mode: t.mode, voice: t.voice, headphones: t.headphones, turn: t.turn, scene: Tutor.ROLEPLAYS[+t.scene || 0] }, ui);
       $('#prof-setup').hidden = true;
       $('#prof-live').hidden = false;
       try { await session.start(); }
@@ -917,6 +973,7 @@ window.Views = (() => {
     };
     $$('[data-ask]').forEach(b => { b.onclick = () => { if (session && !session.ask(b.dataset.ask)) U.toast('Pas encore connecté…'); }; });
     $('[data-a=cut]').onclick = () => session && session.interrupt();
+    $('[data-a=talk]').onclick = () => { if (session && !session.talk(!session.talking)) U.toast('Pas encore connecté…'); };
     let micOff = false;
     $('[data-a=mic]').onclick = e => {
       if (!session) return;
