@@ -236,6 +236,7 @@ window.Views = (() => {
         <button class="qcard" data-act="heard"><span>👂</span><b>J'ai entendu un truc</b><small>Capture un mot des parents</small></button>
         <a class="qcard" href="#/prof"><span>🧑‍🏫</span><b>Prof vocal</b><small>Parle avec ton prof hologramme</small></a>
         <a class="qcard" href="#/flash"><span>🃏</span><b>Flashcards</b><small>Tous les mots et phrases, à volonté</small></a>
+        <a class="qcard" href="#/pods"><span>🎧</span><b>Podcasts</b><small>Séries en darija, hors ligne</small></a>
         <a class="qcard" href="#/unit/${cu ? cu.id : 'u01'}"><span>📖</span><b>Cours en cours</b><small>${cu ? U.esc(cu.title) : ''}</small></a>
       </section>
 

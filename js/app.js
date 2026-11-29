@@ -29,6 +29,7 @@ window.App = (() => {
       case 'cards': Views.cards(); break;
       case 'flash': Views.flash(); break;
       case 'prof': Views.prof(); break;
+      case 'pods': if (b) Views.podEp(a, b); else if (a) Views.podSeries(a); else Views.pods(); break;
       case 'me': Views.me(); break;
       default: Views.home();
     }

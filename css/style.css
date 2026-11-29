@@ -461,3 +461,52 @@ th { background: var(--surface-2); font-weight: 700; }
 /* ---------- Connexion ---------- */
 .login { max-width: 420px; margin: 30px auto; text-align: center; }
 .login form { text-align: left; }
+
+/* ---------- Podcasts ---------- */
+.row-between { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.btn.wide { width: 100%; margin: 10px 0; }
+.pod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; margin: 12px 0; }
+.pod-card { display: flex; gap: 12px; padding: 14px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); text-decoration: none; color: var(--text); }
+.pod-card > div { min-width: 0; }
+.pod-emoji { font-size: 2rem; line-height: 1; }
+.pod-emoji.big { font-size: 2.8rem; }
+.pod-pitch { margin-top: 4px; opacity: .85; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.pod-next { margin-top: 6px; color: var(--brand); font-weight: 700; }
+.pod-head { display: flex; gap: 14px; align-items: center; margin-top: 6px; }
+.pod-head .page-title { margin: 0; }
+.pod-cast { margin: 8px 0 0; padding-left: 18px; }
+.pod-cast li { margin: 4px 0; }
+.pod-job { padding: 12px 14px; margin: 10px 0; border-radius: 14px; background: var(--brand-soft); }
+.pod-job .bar { margin: 8px 0; flex: none; }
+.pod-job .bar i { display: block; height: 100%; background: var(--brand); border-radius: 99px; transition: width .4s; }
+.pod-eps { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.pod-ep { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+.pod-ep a { flex: 1; min-width: 0; text-decoration: none; color: var(--text); }
+.pod-player { position: sticky; top: 58px; z-index: 5; }
+.pp-row { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.pp-row.small { justify-content: space-between; margin-top: 6px; }
+.pp-btn { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 99px; min-width: 52px; height: 52px; font-weight: 700; cursor: pointer; }
+.pp-main { min-width: 68px; height: 68px; font-size: 1.6rem; background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
+#pp-seek { width: 100%; margin: 12px 0 2px; accent-color: var(--brand); }
+.pod-tools { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
+.pod-tools .toggle { margin: 4px 0; }
+.pod-script { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 16px; }
+.pl { padding: 10px 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); cursor: pointer; transition: background .2s, border-color .2s; }
+.pl.narr { background: transparent; border-style: dashed; }
+.pl.on { border-color: var(--brand); background: var(--brand-soft); }
+.pl-who { display: block; font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.pl-dz { display: block; font-size: 1.05rem; font-weight: 600; line-height: 1.5; }
+.pl-ar { display: block; font-family: var(--ar-font); font-size: 1.1rem; line-height: 1.9; color: var(--muted); }
+.pl-fr { display: none; font-size: .9rem; color: var(--muted); font-style: italic; margin-top: 2px; }
+.show-fr .pl-fr { display: block; }
+.blind .pl:not(.peek) .pl-dz, .blind .pl:not(.peek) .pl-ar, .blind .pl:not(.peek) .pl-fr { filter: blur(7px); }
+.pod-q { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.pod-q:last-child { border-bottom: none; }
+.pod-ans { margin-top: 4px; color: var(--good); font-weight: 600; }
+.pod-mini { position: fixed; left: 8px; right: 8px; bottom: calc(66px + env(safe-area-inset-bottom)); z-index: 19; max-width: 744px; margin: 0 auto;
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--brand); box-shadow: var(--shadow); }
+.pod-mini[hidden] { display: none; }
+.pod-mini .pm-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 700; text-decoration: none; color: var(--text); }
+.pm-btn { border: none; background: var(--surface-2); color: var(--text); border-radius: 99px; min-width: 40px; height: 40px; cursor: pointer; font-weight: 700; }
+.pm-play { background: var(--brand); color: var(--on-brand); }
+body.has-mini #app { padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }

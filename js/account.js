@@ -119,6 +119,7 @@ window.Account = (() => {
     if (error) return;
     const remote = new Set();
     for (const f of data || []) {
+      if (!f.id) continue; // dossier (ex. pod/ pour les podcasts), pas une voix
       let id;
       try { id = idOf(f.name); } catch (e) { continue; }
       remote.add(id);
@@ -135,10 +136,27 @@ window.Account = (() => {
     }
   }
 
+  /* ---------- podcasts (stockage voices/<compte>/pod/<épisode>.mp3|.json) ---------- */
+  const podKey = name => uid() + '/pod/' + name;
+  async function putPod(name, blob) {
+    if (!ready()) return;
+    const { error } = await client.storage.from('voices').upload(podKey(name), blob, { upsert: true, contentType: blob.type || 'application/octet-stream' });
+    if (error) throw error;
+  }
+  async function getPod(name) {
+    if (!ready()) return null;
+    const { data } = await client.storage.from('voices').download(podKey(name));
+    return data || null;
+  }
+  async function delPod(names) {
+    if (!ready()) return;
+    await client.storage.from('voices').remove(names.map(podKey));
+  }
+
   const ready = () => enabled && !offline && !!client && !!uid();
 
   return {
-    enabled, init, loginScreen, logout, backend, uploadVoice, deleteVoice, syncVoices,
+    enabled, init, loginScreen, logout, backend, uploadVoice, deleteVoice, syncVoices, putPod, getPod, delPod,
     get ready() { return ready(); },
     get offline() { return offline; },
     get needsLogin() { return enabled && !offline && !!client && !uid(); },

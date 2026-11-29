@@ -1,8 +1,8 @@
 /* Service worker : l'appli fonctionne hors-ligne après la première visite. */
-const CACHE = 'darija-daba-v11';
+const CACHE = 'darija-daba-v12';
 const FILES = [
   './', 'index.html', 'css/style.css', 'manifest.json', 'icon.svg',
-  'js/core.js', 'js/platform.js', 'js/config.js', 'js/account.js', 'js/cloud.js', 'js/srs.js', 'js/store.js', 'js/content.js', 'js/speech.js', 'js/ai.js', 'js/avatar.js', 'js/tutor.js', 'js/session.js', 'js/views.js', 'js/app.js',
+  'js/core.js', 'js/platform.js', 'js/config.js', 'js/account.js', 'js/cloud.js', 'js/srs.js', 'js/store.js', 'js/content.js', 'js/speech.js', 'js/ai.js', 'js/avatar.js', 'js/tutor.js', 'js/podcast_series.js', 'js/podcast.js', 'js/session.js', 'js/views.js', 'js/podviews.js', 'js/app.js',
   'js/data/units_01_08.js', 'js/data/units_09_16.js', 'js/data/units_17_24.js', 'js/data/units_25_32.js', 'js/data/units_33_40.js',
   'js/data/units_41_46.js', 'js/data/units_47_52.js', 'js/data/units_53_58.js', 'js/data/units_59_64.js', 'js/data/aliases.js',
 ];

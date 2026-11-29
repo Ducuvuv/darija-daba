@@ -34,6 +34,7 @@ window.Store = (() => {
     xp: 0,
     onboarded: false,
     aiChats: {},
+    podcasts: { eps: {}, custom: {}, del: [] }, // épisodes (infos seulement ; texte et audio dans IndexedDB)
   };
   // champs techniques ignorés pour savoir si la progression a changé
   const TECH = { savedAt: 0, syncRev: 0, syncSavedAt: 0 };
@@ -140,6 +141,16 @@ window.Store = (() => {
     out.streak = (sb.lastDay || -1) > (sa.lastDay || -1) ? { ...sb } : { ...sa };
     out.streak.best = Math.max(sa.best || 0, sb.best || 0);
     out.onboarded = !!(a.onboarded || b.onboarded);
+    // podcasts : union des épisodes (écouté = écouté quelque part), suppressions propagées
+    const pa = a.podcasts || {}, pb = b.podcasts || {};
+    const pdel = new Set([...(pa.del || []), ...(pb.del || [])]);
+    const eps = { ...(pb.eps || {}) };
+    for (const [id, e] of Object.entries(pa.eps || {})) {
+      const o = eps[id];
+      eps[id] = o ? { ...o, ...e, done: !!(e.done || o.done), audio: !!(e.audio || o.audio), dur: e.dur || o.dur, pos: Math.max(e.pos || 0, o.pos || 0) } : e;
+    }
+    for (const id of pdel) delete eps[id];
+    out.podcasts = { eps, custom: { ...(pb.custom || {}), ...(pa.custom || {}) }, del: [...pdel].slice(-500) };
     if (!a.onboarded && b.onboarded) out.settings = { ...b.settings, apiKey: a.settings.apiKey, geminiKey: a.settings.geminiKey };
     return out;
   }
