@@ -102,7 +102,7 @@ window.Pod = (() => {
     e.detail = m ? m[1] : t.slice(0, 300);
     return e;
   }
-  async function call(path, body, { signal, onWait } = {}) {
+  async function call(path, body, { signal, onWait, retries = 5 } = {}) {
     const key = Store.s.settings.geminiKey;
     if (!key) { const e = new Error('Ajoute d\'abord ta clé Gemini (écran Prof vocal).'); e.nokey = true; throw e; }
     for (let attempt = 0; ; attempt++) {
@@ -124,9 +124,9 @@ window.Pod = (() => {
       const txt = await r.text().catch(() => '');
       const daily = /per[ _]?day|PerDay|daily|limit:\s*0\b/i.test(txt);
       if ((r.status === 429 && !daily) || r.status === 500 || r.status === 503) {
-        if (attempt < 5) {
+        if (attempt < retries) {
           const m = /retry in ([\d.]+)s/i.exec(txt) || /"retryDelay":\s*"(\d+)/.exec(txt);
-          const wait = Math.min(70, Math.ceil(m ? +m[1] : 10 * (attempt + 1)));
+          const wait = Math.min(retries < 5 ? 25 : 70, Math.ceil(m ? +m[1] : 8 * (attempt + 1)));
           if (onWait) onWait(wait);
           await sleep(wait * 1000, signal);
           continue;
@@ -157,26 +157,68 @@ window.Pod = (() => {
     if (a >= 0 && b > a) return JSON.parse(s.slice(a, b + 1));
     throw new Error('Réponse de Gemini illisible, réessaie.');
   }
-  async function genJSON(prompt, schema, opts = {}) {
-    let json;
+  /* autres modèles texte disponibles avec ta clé (chacun a son propre quota) : relais si le premier est saturé */
+  async function textModels() {
+    const s = settings();
+    if (s.tm && Date.now() - s.tm.at < 864e5 && s.tm.list.length) return [TEXT_MODEL, ...s.tm.list];
+    let list = [];
     try {
-      json = await call('/interactions', { model: TEXT_MODEL, input: prompt, response_format: { type: 'text', mime_type: 'application/json', schema } }, opts);
-    } catch (e) {
-      if (e.status !== 400 && e.status !== 404) throw e;
-      // repli : ancienne API generateContent, JSON demandé sans schéma strict
-      json = await call(`/models/${TEXT_MODEL}:generateContent`, { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json' } }, opts);
+      const r = await fetch(`${API}/models?pageSize=200`, { headers: { 'x-goog-api-key': String(Store.s.settings.geminiKey || '').trim() } });
+      if (r.ok) {
+        const j = await r.json();
+        const ver = n => (/gemini-(\d+(?:\.\d+)?)/.exec(n) || [0, 0])[1] * 1;
+        list = (j.models || [])
+          .filter(m => (m.supportedGenerationMethods || ['generateContent']).includes('generateContent'))
+          .map(m => String(m.name || '').replace(/^models\//, ''))
+          .filter(n => /^gemini-/.test(n) && n !== TEXT_MODEL && !/tts|live|image|audio|embed|robotics|computer|native|thinking-exp|learnlm|aqa|veo|imagen/i.test(n))
+          .sort((a, b) => (/flash/.test(b) - /flash/.test(a)) || (/preview|exp/.test(a) - /preview|exp/.test(b)) || ver(b) - ver(a))
+          .slice(0, 3);
+      }
+    } catch (e) { /* liste indisponible */ }
+    s.tm = { at: Date.now(), list };
+    Store.save();
+    return [TEXT_MODEL, ...list];
+  }
+  /* erreur pour laquelle un autre modèle peut réussir (quota, surcharge, modèle absent) */
+  const switchable = e => e && !e.nokey && e.name !== 'AbortError' && !/API key not valid|refusée/i.test(e.message + (e.detail || '')) && (e.status === 429 || e.status >= 500 || e.status === 404 || e.status === 403);
+  async function withModels(run, opts) {
+    const models = await textModels();
+    let last;
+    for (let k = 0; k < models.length; k++) {
+      const m = models[k];
+      try { return await run(m, { ...opts, retries: 2 }); }
+      catch (e) {
+        e.model = e.model || m;
+        last = e;
+        if (!switchable(e) || k === models.length - 1) throw e;
+        if (opts.onSwitch) opts.onSwitch(models[k + 1]);
+      }
     }
+    throw last;
+  }
+  async function genJSON(prompt, schema, opts = {}) {
+    const json = await withModels(async (model, o) => {
+      try {
+        return await call('/interactions', { model, input: prompt, response_format: { type: 'text', mime_type: 'application/json', schema } }, o);
+      } catch (e) {
+        if (e.status !== 400 && e.status !== 404) throw e;
+        if (/API key not valid/i.test(e.detail || '')) throw e;
+        // repli : ancienne API generateContent, JSON demandé sans schéma strict
+        return call(`/models/${model}:generateContent`, { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json' } }, o);
+      }
+    }, opts);
     const texts = json.output_text ? [json.output_text] : collect(json, 'text');
     for (let i = texts.length - 1; i >= 0; i--) { try { return parseJSON(texts[i]); } catch (e) { /* suivant */ } }
     return parseJSON(texts.join(''));
   }
   async function genText(prompt, opts = {}) {
-    let json;
-    try { json = await call('/interactions', { model: TEXT_MODEL, input: prompt, tools: [{ type: 'google_search' }] }, opts); }
-    catch (e) {
-      if (e.status !== 400) throw e;
-      json = await call('/interactions', { model: TEXT_MODEL, input: prompt }, opts);
-    }
+    const json = await withModels(async (model, o) => {
+      try { return await call('/interactions', { model, input: prompt, tools: [{ type: 'google_search' }] }, o); }
+      catch (e) {
+        if (e.status !== 400) throw e;
+        return call('/interactions', { model, input: prompt }, o);
+      }
+    }, opts);
     return json.output_text || collect(json, 'text').join('\n');
   }
 
@@ -468,7 +510,7 @@ MOTS QU'IL CONNAÎT DÉJÀ : ${knownList().join(', ') || '(presque rien dans l\'
       const n = (prev.length ? Math.max(...prev.map(e => e.n)) : 0) + 1;
       step('✍️ Gemini écrit l\'épisode…', 0.04);
       const words = pickNewWords(L.newWords);
-      const raw = await genJSON(episodePrompt(ser, n, prev, words, L, topic), SCRIPT_SCHEMA, { signal: job.ctrl.signal, onWait: w => step(`⏳ Gemini est occupé, nouvel essai dans ${w} s…`) });
+      const raw = await genJSON(episodePrompt(ser, n, prev, words, L, topic), SCRIPT_SCHEMA, { signal: job.ctrl.signal, onWait: w => step(`⏳ Gemini est occupé, nouvel essai dans ${w} s…`), onSwitch: m => step(`🔁 Modèle saturé : je passe à ${m}…`) });
       const script = cleanScript(raw, ser);
       const id = `${sid}-${n}-${Date.now().toString(36)}`;
       Object.assign(script, { id, sid, n, topic });
@@ -568,6 +610,7 @@ MOTS QU'IL CONNAÎT DÉJÀ : ${knownList().join(', ') || '(presque rien dans l\'
       try { out.push({ name, ok: true, msg: (await fn()) + ` (${((Date.now() - t) / 1000).toFixed(1)} s)` }); }
       catch (e) { out.push({ name, ok: false, msg: e.message + (e.detail ? ` — ${e.detail}` : '') }); }
     };
+    await run('Modèles texte de relais', async () => { settings().tm = null; const l = (await textModels()).slice(1); return l.length ? l.join(', ') : 'aucun trouvé'; });
     await run(`Texte (${TEXT_MODEL})`, async () => {
       const j = await genJSON('Réponds en JSON : {"ok": true, "mot": "<un mot de darija algérienne en arabizi>"}', { type: 'object', properties: { ok: { type: 'boolean' }, mot: { type: 'string' } }, required: ['ok'] });
       return `OK${j.mot ? ` : « ${j.mot} »` : ''}`;
