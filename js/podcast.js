@@ -6,6 +6,7 @@ window.Pod = (() => {
   const API = 'https://generativelanguage.googleapis.com/v1beta';
   const TEXT_MODEL = 'gemini-3.8-flash';
   const TTS_MODEL = 'gemini-3.8-flash-tts';
+  const TTS_LITE = 'gemini-3.8-flash-lite-tts'; // quota séparé : prend le relais quand le premier est épuisé
   const LENGTHS = {
     court: { words: 380, newWords: 5, label: 'Court (~3 min)' },
     moyen: { words: 750, newWords: 8, label: 'Moyen (~6 min)' },
@@ -91,11 +92,13 @@ window.Pod = (() => {
     if (/API key not valid|API_KEY_INVALID/i.test(t)) msg = 'Clé API Gemini refusée : vérifie-la dans l\'écran du prof vocal.';
     else if (status === 403) msg = 'Ta clé n\'a pas accès à ce modèle (vérifie qu\'elle est bien limitée à « Gemini API » sur aistudio.google.com).';
     else if (status === 404) msg = 'Modèle Gemini indisponible avec cette clé.';
-    else if (status === 429) msg = /per ?day|PerDay|daily/i.test(t) ? 'Quota Gemini du jour atteint (il se recharge à 9 h, heure de Paris). Avec la facturation activée, plus de limite.' : 'Trop de demandes à Gemini : réessaie dans une minute.';
+    else if (status === 429 && /limit:\s*0\b/.test(t)) msg = 'Ce modèle n\'est pas inclus dans le quota gratuit de ta clé : active la facturation sur aistudio.google.com (tes crédits Google AI Pro la couvrent).';
+    else if (status === 429) msg = /per[ _]?day|PerDay|daily/i.test(t) ? 'Quota Gemini du jour atteint (il se recharge à 9 h, heure de Paris). Avec la facturation activée, plus de limite.' : 'Trop de demandes à Gemini : réessaie dans une minute.';
     else if (status >= 500) msg = 'Gemini est surchargé pour le moment : réessaie dans quelques minutes.';
     const m = /"message":\s*"([^"]+)"/.exec(t);
     const e = new Error(msg);
     e.status = status;
+    e.daily = status === 429 && /per[ _]?day|PerDay|daily|limit:\s*0\b/i.test(t);
     e.detail = m ? m[1] : t.slice(0, 300);
     return e;
   }
@@ -103,14 +106,23 @@ window.Pod = (() => {
     const key = Store.s.settings.geminiKey;
     if (!key) { const e = new Error('Ajoute d\'abord ta clé Gemini (écran Prof vocal).'); e.nokey = true; throw e; }
     for (let attempt = 0; ; attempt++) {
-      const r = await fetch(API + path, {
-        method: 'POST', signal,
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify(body),
-      });
+      let r;
+      try {
+        r = await fetch(API + path, {
+          method: 'POST', signal,
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key.trim() },
+          body: JSON.stringify(body),
+        });
+      } catch (e) {
+        if (e.name === 'AbortError') throw e;
+        if (attempt < 2) { await sleep(3000, signal); continue; }
+        const err = new Error('Connexion à Gemini impossible (réseau coupé ?). Réessaie.');
+        err.detail = e.message;
+        throw err;
+      }
       if (r.ok) return r.json();
       const txt = await r.text().catch(() => '');
-      const daily = /per ?day|PerDay|daily/i.test(txt);
+      const daily = /per[ _]?day|PerDay|daily|limit:\s*0\b/i.test(txt);
       if ((r.status === 429 && !daily) || r.status === 500 || r.status === 503) {
         if (attempt < 5) {
           const m = /retry in ([\d.]+)s/i.exec(txt) || /"retryDelay":\s*"(\d+)/.exec(txt);
@@ -120,7 +132,9 @@ window.Pod = (() => {
           continue;
         }
       }
-      throw apiError(r.status, txt);
+      const err = apiError(r.status, txt);
+      err.model = body.model;
+      throw err;
     }
   }
   /* parcourt la réponse (Interactions API ou generateContent) pour trouver le texte ou l'audio */
@@ -174,7 +188,7 @@ window.Pod = (() => {
     if (s.dz && Date.now() - s.dz.at < 7 * 864e5) return s.dz.list;
     const key = Store.s.settings.geminiKey;
     let list = [];
-    for (const q of ['language_code=ar-DZ', 'region_code=DZ', 'search=Algeria']) {
+    for (const q of ['language_code=ar-DZ', 'region_code=DZ', 'accent=Algerian', 'search=Algeria', 'search=Algerian']) {
       try {
         const r = await fetch(`${API}/voices?${q}&page_size=100`, { headers: { 'x-goog-api-key': key } });
         if (!r.ok) continue;
@@ -193,10 +207,14 @@ window.Pod = (() => {
   function castVoices(ser, dz) {
     const map = {};
     const usedDz = { m: 0, f: 0 };
+    const taken = new Set();
     for (const c of ser.cast) {
       const g = c.gender === 'f' ? 'f' : 'm';
       const pool = (dz || []).filter(v => v.gender === g);
-      map[c.name] = pool.length ? pool[usedDz[g]++ % pool.length].id : (c.voice || (g === 'f' ? FEMALE[0] : MALE[0]));
+      let v = pool.length ? pool[usedDz[g]++ % pool.length].id : (c.voice || (g === 'f' ? FEMALE[0] : MALE[0]));
+      if (taken.has(v) && !pool.length) v = (g === 'f' ? FEMALE : MALE).find(x => !taken.has(x)) || v;
+      taken.add(v);
+      map[c.name] = v;
     }
     return map;
   }
@@ -287,6 +305,7 @@ ${nw || '- (choisis toi-même 6 mots utiles du quotidien)'}
 - Pas d'autres mots rares. Phrases courtes à moyennes, beaucoup de dialogues vivants, répétitions naturelles, émotions fortes.
 - Longueur : environ ${L.words} mots de darija au total, en répliques de 1 à 3 phrases.
 - Pas de didascalies dans le texte : les émotions vont dans "style", les bruits humains dans les balises vocales.
+- MISE EN SCÈNE (contrainte technique de l'enregistrement) : découpe l'épisode en 3 à 6 scènes ; dans chaque scène, au plus DEUX personnages parlent. Le narrateur intervient surtout entre les scènes, en une ou deux répliques, pas au milieu des dialogues.
 
 ${DIALECT}
 
@@ -351,7 +370,7 @@ MOTS QU'IL CONNAÎT DÉJÀ : ${knownList().join(', ') || '(presque rien dans l\'
     let cur = [], who = new Set(), chars = 0;
     lines.forEach((l, i) => {
       const next = new Set(who).add(l.speaker);
-      if (cur.length && (next.size > 2 || chars + l.ar.length > 1100)) { chunks.push(cur); cur = []; who = new Set(); chars = 0; }
+      if (cur.length && (next.size > 2 || chars + l.ar.length > 2200)) { chunks.push(cur); cur = []; who = new Set(); chars = 0; }
       cur.push({ ...l, i });
       who.add(l.speaker);
       chars += l.ar.length;
@@ -367,12 +386,25 @@ MOTS QU'IL CONNAÎT DÉJÀ : ${knownList().join(', ') || '(presque rien dans l\'
       annotations: [{ type: 'speech_metadata', ...(who.length > 1 ? { speaker: spk(l.speaker) } : {}), style: base.concat(l.style ? [l.style] : []).join(', ') }],
     }));
     const speech_config = who.length > 1 ? { speakers: who.map(s => ({ speaker: spk(s), voice: voices[s] })) } : [{ voice: voices[who[0]] }];
-    const json = await call('/interactions', {
-      model: TTS_MODEL,
+    const body = model => ({
+      model,
       input: [{ type: 'user_input', content }],
       response_format: { type: 'audio', mime_type: 'audio/l16', sample_rate: RATE },
       generation_config: { speech_config },
-    }, { signal, onWait });
+    });
+    const set = settings();
+    const today = new Date().toDateString();
+    const order = set.ttsLite === today ? [TTS_LITE, TTS_MODEL] : [TTS_MODEL, TTS_LITE];
+    let json;
+    for (let k = 0; k < order.length; k++) {
+      try { json = await call('/interactions', body(order[k]), { signal, onWait }); break; }
+      catch (e) {
+        e.model = order[k];
+        const switchable = e.daily || e.status === 404 || e.status === 403;
+        if (!switchable || k === order.length - 1) throw e;
+        if (order[k] === TTS_MODEL) { set.ttsLite = today; Store.save(); }
+      }
+    }
     const parts = collect(json, 'audio');
     if (!parts.length) throw new Error('Gemini n\'a pas renvoyé d\'audio.');
     return pcmOf(parts);
@@ -410,7 +442,15 @@ MOTS QU'IL CONNAÎT DÉJÀ : ${knownList().join(', ') || '(presque rien dans l\'
   }
 
   /* ---------- Génération d'un épisode (une seule à la fois, continue si tu changes d'écran) ---------- */
-  const job = { active: false, sid: null, id: null, step: '', pct: 0, error: '', ctrl: null };
+  const job = { active: false, sid: null, id: null, step: '', pct: 0, error: '', detail: '', ctrl: null };
+  function fail(e) {
+    const abort = e.name === 'AbortError';
+    job.error = abort ? 'Génération annulée.' : (e.message || String(e));
+    job.detail = abort ? '' : [e.status ? `HTTP ${e.status}` : '', e.model || '', e.detail || (e.stack ? String(e.stack).split('\n')[0] : '')].filter(Boolean).join(' · ');
+    settings().lastErr = abort ? null : { sid: job.sid, id: job.id, msg: job.error, detail: job.detail, at: Date.now() };
+    Store.save();
+  }
+  function clearError() { job.error = job.detail = ''; settings().lastErr = null; Store.save(); emit(); }
   const listeners = new Set();
   const emit = () => listeners.forEach(f => { try { f(job); } catch (e) { /* écran fermé */ } });
   const onJob = f => { listeners.add(f); return () => listeners.delete(f); };
@@ -420,7 +460,8 @@ MOTS QU'IL CONNAÎT DÉJÀ : ${knownList().join(', ') || '(presque rien dans l\'
     if (job.active) throw new Error('Un épisode est déjà en préparation.');
     const ser = series(sid);
     if (!ser) throw new Error('Série introuvable');
-    Object.assign(job, { active: true, sid, id: null, error: '', pct: 0, ctrl: new AbortController() });
+    Object.assign(job, { active: true, sid, id: null, error: '', detail: '', pct: 0, ctrl: new AbortController() });
+    settings().lastErr = null;
     try {
       const L = LENGTHS[settings().len] || LENGTHS.moyen;
       const prev = episodes(sid);
@@ -440,7 +481,7 @@ MOTS QU'IL CONNAÎT DÉJÀ : ${knownList().join(', ') || '(presque rien dans l\'
       U.toast(`🎧 Épisode prêt : ${script.title}`, 3500);
       return id;
     } catch (e) {
-      job.error = e.name === 'AbortError' ? 'Génération annulée.' : (e.message || String(e));
+      fail(e);
       throw e;
     } finally {
       job.active = false;
@@ -452,7 +493,7 @@ MOTS QU'IL CONNAÎT DÉJÀ : ${knownList().join(', ') || '(presque rien dans l\'
   /* fabrique (ou reprend) l'audio d'un épisode dont le texte existe déjà */
   async function synthesize(id) {
     const own = !job.active;
-    if (own) Object.assign(job, { active: true, sid: (st().eps[id] || {}).sid, id, error: '', pct: 0.3, ctrl: new AbortController() });
+    if (own) { Object.assign(job, { active: true, sid: (st().eps[id] || {}).sid, id, error: '', detail: '', pct: 0.3, ctrl: new AbortController() }); settings().lastErr = null; }
     try {
       const script = await getScript(id);
       const ser = series(script.sid);
@@ -511,13 +552,40 @@ MOTS QU'IL CONNAÎT DÉJÀ : ${knownList().join(', ') || '(presque rien dans l\'
       }
       step('✅ Prêt', 1);
     } catch (e) {
-      if (own) job.error = e.name === 'AbortError' ? 'Génération annulée.' : (e.message || String(e));
+      if (own) fail(e);
       throw e;
     } finally {
       if (own) { job.active = false; job.ctrl = null; emit(); }
     }
   }
   function cancel() { if (job.ctrl) job.ctrl.abort(); }
+
+  /* test rapide de chaque étape avec ta clé (texte, voix, voix algériennes) */
+  async function diagnose() {
+    const out = [];
+    const run = async (name, fn) => {
+      const t = Date.now();
+      try { out.push({ name, ok: true, msg: (await fn()) + ` (${((Date.now() - t) / 1000).toFixed(1)} s)` }); }
+      catch (e) { out.push({ name, ok: false, msg: e.message + (e.detail ? ` — ${e.detail}` : '') }); }
+    };
+    await run(`Texte (${TEXT_MODEL})`, async () => {
+      const j = await genJSON('Réponds en JSON : {"ok": true, "mot": "<un mot de darija algérienne en arabizi>"}', { type: 'object', properties: { ok: { type: 'boolean' }, mot: { type: 'string' } }, required: ['ok'] });
+      return `OK${j.mot ? ` : « ${j.mot} »` : ''}`;
+    });
+    for (const model of [TTS_MODEL, TTS_LITE]) {
+      await run(`Voix (${model})`, async () => {
+        const j = await call('/interactions', {
+          model, input: [{ type: 'user_input', content: [{ type: 'text', text: 'واش راك خويا؟', annotations: [{ type: 'speech_metadata', style: 'Algerian Arabic (Darija) accent' }] }] }],
+          response_format: { type: 'audio', mime_type: 'audio/l16', sample_rate: RATE }, generation_config: { speech_config: [{ voice: 'Charon' }] },
+        });
+        const p = collect(j, 'audio');
+        if (!p.length) throw new Error('réponse sans audio : ' + JSON.stringify(j).slice(0, 200));
+        return `OK, ${(pcmOf(p).length / RATE).toFixed(1)} s d'audio`;
+      });
+    }
+    await run('Voix algériennes', async () => { settings().dz = null; const l = await dzVoices(); return l.length ? `${l.length} trouvée(s)` : 'aucune, voix standard utilisées'; });
+    return out;
+  }
 
   async function removeEpisode(id) {
     if (player.ep && player.ep.id === id) closePlayer();
@@ -695,7 +763,7 @@ Crée la « bible » de la série, en français : emoji (un seul), title (titre 
 
   return {
     LENGTHS, LEVELS, SPEEDS, TEXT_MODEL, TTS_MODEL, st, settings, allSeries, series, episodes, getScript, getAudio, isOffline,
-    generate, synthesize, cancel, job, onJob, removeEpisode, keepOffline, createSeries, removeSeries, buzzTopics, addWord, findItem,
+    generate, synthesize, cancel, job, onJob, diagnose, clearError, removeEpisode, keepOffline, createSeries, removeSeries, buzzTopics, addWord, findItem,
     audio, player, load, seek, setRate, closePlayer, onTick, mini, coverage, tokens,
   };
 })();

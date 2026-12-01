@@ -510,3 +510,11 @@ th { background: var(--surface-2); font-weight: 700; }
 .pm-btn { border: none; background: var(--surface-2); color: var(--text); border-radius: 99px; min-width: 40px; height: 40px; cursor: pointer; font-weight: 700; }
 .pm-play { background: var(--brand); color: var(--on-brand); }
 body.has-mini #app { padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+.pod-err { padding: 12px 14px; margin: 10px 0; border-radius: 14px; border: 1px solid var(--bad, #c0392b); background: var(--surface); }
+.pod-err p { margin: 6px 0; }
+.pod-err code { display: block; white-space: pre-wrap; word-break: break-word; margin-top: 4px; opacity: .8; }
+.diag { list-style: none; padding: 0; margin: 8px 0; }
+.diag li { padding: 6px 0; border-bottom: 1px solid var(--line); word-break: break-word; }
+.pl-add { float: right; border: none; background: transparent; color: var(--brand); font-size: 1rem; font-weight: 700; cursor: pointer; padding: 0 4px; line-height: 1; }
+.pl-add:disabled { color: var(--good); cursor: default; }
+.blind .pl:not(.peek) .pl-add { visibility: hidden; }

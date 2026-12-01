@@ -18,9 +18,45 @@
   }
 
   /* bandeau de progression de la génération en cours */
+  function errBox(sid) {
+    const e = Pod.settings().lastErr;
+    if (!e || (sid && e.sid !== sid)) return '';
+    const ser = Pod.series(e.sid) || {};
+    return `<div class="pod-err"><b>⚠️ ${U.esc(ser.title || 'Podcast')} : ça n'a pas marché</b><p>${U.esc(e.msg)}</p>
+      ${e.detail ? `<details><summary class="sm">Détail technique (à m'envoyer si ça continue)</summary><code class="sm">${U.esc(e.detail)}</code></details>` : ''}
+      <p class="muted sm">${e.id ? 'Le texte de l\'épisode est gardé : ouvre-le et appuie sur « Terminer l\'audio » pour reprendre là où ça s\'est arrêté.' : 'Rien n\'a été perdu, tu peux réessayer.'}</p>
+      <div class="row">${e.id ? `<a class="btn primary sm" href="#/pods/${U.esc(e.sid)}/${U.esc(e.id)}">Ouvrir l'épisode</a>` : ''}<button class="btn ghost sm" data-a="diag">🩺 Tester ma clé</button><button class="link-btn sm" data-a="errok">OK</button></div></div>`;
+  }
+  function wireErr(rerender) {
+    const ok = $('[data-a=errok]');
+    if (ok) ok.onclick = () => { Pod.clearError(); rerender(); };
+    $$('[data-a=diag]').forEach(b => { b.onclick = () => diagModal(); });
+  }
+  async function diagModal() {
+    if (!Store.s.settings.geminiKey) return U.toast('Ajoute d\'abord ta clé Gemini (écran Prof vocal).');
+    const ov = U.el(`<div class="modal-back"><div class="modal"><h2>🩺 Test de ta clé Gemini</h2>
+      <p class="muted sm">Je teste chaque étape d'un podcast avec ta clé (quelques secondes, coût quasi nul).</p>
+      <div id="diag-out"><p>⏳ Test en cours…</p></div>
+      <div class="row"><button class="btn ghost" data-a="x">Fermer</button><button class="btn ghost" data-a="copy" hidden>📋 Copier le résultat</button></div></div></div>`);
+    document.body.appendChild(ov);
+    const close = () => ov.remove();
+    ov.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') close(); });
+    $('[data-a=x]', ov).onclick = close;
+    const res = await Pod.diagnose();
+    const txt = res.map(r => `${r.ok ? '✅' : '❌'} ${r.name} : ${r.msg}`).join('\n');
+    const okText = res[0] && res[0].ok, okVoice = res.slice(1, 3).some(r => r.ok);
+    const verdict = okText && okVoice ? 'Tout fonctionne : tu peux créer des épisodes. Si un épisode bloque encore, c\'est le quota du moment : réessaie plus tard, l\'audio reprend où il s\'est arrêté.'
+      : !okText ? 'La partie texte ne passe pas : regarde le message ci-dessus (clé, quota ou facturation).' : 'Le texte marche mais pas la voix : c\'est souvent le quota gratuit de la voix. Activer la facturation sur aistudio.google.com règle ça (tes crédits Google AI Pro la couvrent).';
+    $('#diag-out', ov).innerHTML = `<ul class="diag">${res.map(r => `<li>${r.ok ? '✅' : '❌'} <b>${U.esc(r.name)}</b><div class="sm muted">${U.esc(r.msg)}</div></li>`).join('')}</ul><p><b>${U.esc(verdict)}</b></p>`;
+    const cp = $('[data-a=copy]', ov);
+    cp.hidden = false;
+    cp.onclick = () => navigator.clipboard.writeText(txt).then(() => U.toast('Copié 👍'), () => U.toast('Copie impossible'));
+  }
+
   function jobBox(sid) {
     const j = Pod.job;
-    if (!j.active || (sid && j.sid !== sid)) return '';
+    if (!j.active) return errBox(sid);
+    if (sid && j.sid !== sid) return '';
     const ser = Pod.series(j.sid) || {};
     return `<div class="pod-job"><div class="row-between"><b>${U.esc(ser.emoji || '🎧')} ${U.esc(j.step || 'Préparation…')}</b><button class="link-btn sm" data-a="cancel">Annuler</button></div>
       <div class="bar"><i style="width:${Math.round((j.pct || 0) * 100)}%"></i></div><div class="muted sm">Ça prend 1 à 3 minutes. Tu peux faire autre chose dans l'appli, je te préviens quand c'est prêt.</div></div>`;
@@ -32,11 +68,13 @@
       if (box) box.innerHTML = jobBox(sid);
       const c = $('[data-a=cancel]');
       if (c) c.onclick = () => Pod.cancel();
+      wireErr(rerender);
       if (was && !j.active) { if (j.error) U.toast(j.error, 6000); rerender(); }
       was = j.active;
     });
     const c = $('[data-a=cancel]');
     if (c) c.onclick = () => Pod.cancel();
+    wireErr(rerender);
   }
   async function startGen(sid, opts) {
     try {
@@ -71,6 +109,7 @@
           <label class="field grow">Vitesse des voix <select id="pod-speed">${opt(Pod.SPEEDS, set.speed)}</select></label>
           <label class="field grow">Ton niveau d'écoute <select id="pod-level">${opt(Pod.LEVELS, set.level)}</select></label>
         </div>
+        ${Store.s.settings.geminiKey ? `<button class="btn ghost sm" data-a="diag">🩺 Tester ma clé Gemini</button>` : ''}
         <p class="muted sm">Tu comprends plus que ce que l'appli sait (grâce à tes parents) ? Monte le niveau d'écoute : les histoires seront plus riches. Coût indicatif avec une clé payante : ~0,10 $ pour 6 minutes (gratuit dans la limite du quota gratuit).</p>
       </section>`;
     $('#pod-len').onchange = e => { set.len = e.target.value; Store.save(); };
@@ -218,7 +257,7 @@
         ${script.lines.map((l, i) => {
           const ar = noTags(l.ar);
           return `<div class="pl ${l.speaker === s.cast[0].name && /narrat|conteu/i.test(s.cast[0].role) ? 'narr' : ''}" data-i="${i}">
-            <span class="pl-who">${U.esc(l.speaker)}</span>
+            <span class="pl-who">${U.esc(l.speaker)}<button class="pl-add" data-add="${i}" aria-label="Ajouter cette phrase à mes cartes" title="Ajouter cette phrase à mes cartes">＋</button></span>
             ${scriptMode !== 'arabic' ? `<span class="pl-dz">${U.esc(l.dz)}</span>` : ''}
             ${scriptMode !== 'latin' ? `<span class="pl-ar" dir="rtl" lang="ar">${U.esc(ar)}</span>` : ''}
             <span class="pl-fr">${U.esc(l.fr)}</span></div>`;
@@ -235,6 +274,16 @@
     $('#v-blind').onchange = e => { t.view.blind = e.target.checked; Store.save(); $('#pod-script').classList.toggle('blind', t.view.blind); };
     $('#v-fr').onchange = e => { t.view.fr = e.target.checked; Store.save(); $('#pod-script').classList.toggle('show-fr', t.view.fr); };
     $$('[data-ans]').forEach(b => { b.onclick = () => { $('#ans-' + b.dataset.ans).hidden = false; b.remove(); }; });
+    $$('[data-add]').forEach(b => {
+      b.onclick = ev => {
+        ev.stopPropagation();
+        const l = script.lines[+b.dataset.add];
+        const added = Pod.addWord({ dz: l.dz, fr: l.fr, ar: noTags(l.ar) }, script.title);
+        U.toast(added ? '🃏 Phrase ajoutée à tes révisions' : 'Déjà dans tes cartes 👍');
+        b.textContent = '✓';
+        b.disabled = true;
+      };
+    });
     const aw = $('[data-a=addwords]');
     if (aw) aw.onclick = () => {
       let n = 0;
